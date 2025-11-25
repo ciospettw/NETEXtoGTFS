@@ -1,0 +1,6 @@
+investigations/
+gtfs_output/
+*.zip
+*.xml
+__pycache__/
+*.pyc
