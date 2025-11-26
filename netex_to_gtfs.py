@@ -324,6 +324,28 @@ class NetexToGtfsConverter:
                 
                 self.stop_times[trip_id] = current_trip_stop_times
 
+    def filter_trips(self):
+        print("Filtering trips...")
+        valid_service_ids = set()
+        for service_id, date, exception_type in self.calendar_dates:
+            valid_service_ids.add(service_id)
+            
+        # Filter trips
+        valid_trips = {}
+        for trip_id, trip in self.trips.items():
+            if trip['service_id'] in valid_service_ids:
+                valid_trips[trip_id] = trip
+        
+        print(f"  Kept {len(valid_trips)} trips out of {len(self.trips)}")
+        self.trips = valid_trips
+        
+        # Filter stop_times
+        valid_stop_times = {}
+        for trip_id, stop_times in self.stop_times.items():
+            if trip_id in self.trips:
+                valid_stop_times[trip_id] = stop_times
+        self.stop_times = valid_stop_times
+
     def process_calendars(self):
         print("Processing calendars...")
         pb = ProgressBar(total=len(self.day_type_assignment), desc="  Generating dates")
@@ -349,7 +371,11 @@ class NetexToGtfsConverter:
         processed_patterns = set()
         
         # Only process patterns that are actually used by trips
-        used_patterns = set(self.trip_pattern_map.values())
+        used_patterns = set()
+        for trip in self.trips.values():
+             if trip['trip_id'] in self.trip_pattern_map:
+                 used_patterns.add(self.trip_pattern_map[trip['trip_id']])
+
         pb = ProgressBar(total=len(used_patterns), desc="  Generating shapes")
         
         for pattern_id in used_patterns:
@@ -451,7 +477,7 @@ class NetexToGtfsConverter:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='Convert NeTEx to GTFS.')
     parser.add_argument('--netexlvl1', required=True, help='Path to Level 1 NeTEx XML file')
-    parser.add_argument('--netexlvl2', required=True, help='Path to Level 2 NeTEx XML file')
+    parser.add_argument('--netexlvl2', required=False, help='Path to Level 2 NeTEx XML file')
     parser.add_argument('--output', dest='output_dir', default='gtfs_output',
                         help='Output directory for GTFS files')
     parser.add_argument('--zip', action='store_true', help='Zip the output directory')
@@ -468,13 +494,15 @@ if __name__ == "__main__":
         sys.exit(1)
 
     # Process Level 2
-    if os.path.exists(args.netexlvl2):
-        converter.parse_file(args.netexlvl2)
-    else:
-        print(f"Error: File {args.netexlvl2} not found.")
-        sys.exit(1)
+    if args.netexlvl2:
+        if os.path.exists(args.netexlvl2):
+            converter.parse_file(args.netexlvl2)
+        else:
+            print(f"Error: File {args.netexlvl2} not found.")
+            sys.exit(1)
         
     converter.process_calendars()
+    converter.filter_trips()
     converter.process_shapes()
     converter.write_gtfs(args.output_dir)
     
