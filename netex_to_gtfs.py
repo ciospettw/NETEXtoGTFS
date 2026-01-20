@@ -63,6 +63,7 @@ class NetexToGtfsConverter:
         
         self.service_links = {} # Link ID -> [(lat, lon), ...]
         self.patterns = {} # Pattern ID -> [Link ID, ...]
+        self.pattern_line_map = {} # Pattern ID -> LineRef for trips missing direct line
         self.trip_pattern_map = {} # Trip ID -> Pattern ID
         
     def parse_file(self, file_path):
@@ -211,6 +212,14 @@ class NetexToGtfsConverter:
     def parse_service_journey_pattern(self, elem):
         pattern_id = elem.get('id')
         links = []
+        # Capture the line reference so trips can inherit it if missing
+        line_ref = None
+        route_view = elem.find('netex:RouteView', NS)
+        if route_view is not None:
+            lr = route_view.find('netex:LineRef', NS)
+            if lr is not None:
+                line_ref = lr.get('ref')
+
         points_in_seq = elem.find('netex:pointsInSequence', NS)
         if points_in_seq is not None:
             for sp in points_in_seq.findall('netex:StopPointInJourneyPattern', NS):
@@ -218,6 +227,8 @@ class NetexToGtfsConverter:
                 if link_ref is not None:
                     links.append(link_ref.get('ref'))
         self.patterns[pattern_id] = links
+        if line_ref:
+            self.pattern_line_map[pattern_id] = line_ref
 
     def parse_trip(self, elem):
         trip_id = elem.get('id')
@@ -244,6 +255,10 @@ class NetexToGtfsConverter:
         # Pattern Ref
         pattern_ref = elem.find('netex:ServiceJourneyPatternRef', NS)
         pattern_id = pattern_ref.get('ref') if pattern_ref is not None else ""
+
+        # Fallback: if no LineRef on the journey, inherit from the pattern
+        if not line_ref and pattern_id in self.pattern_line_map:
+            line_ref = self.pattern_line_map[pattern_id]
         
         # Headsign
         headsign = ""
